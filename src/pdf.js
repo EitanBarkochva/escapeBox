@@ -26,7 +26,7 @@ export function kitSections(game, settings, secret) {
     return [{title:'הכנה וציוד', lines:['ציוד: '+boxes.length+' קופסאות, מנעולים מספריים, מדפסת ודפים'+([...new Set(boxes.map(({puzzle})=>puzzle.required).filter(Boolean))].map(item=>' • '+item).join(''))+'.','הגישו את חידה 1 מחוץ לקופסאות. הגדירו כל מנעול לפי הרשימה ובדקו שהוא נפתח.',...contents,game.structure==='מקונן'?'הכינו מהקופסה הקטנה לגדולה ובדקו שכל קופסה נכנסת לזו שסביבה.':'סדרו את הקופסאות לפי המספרים.','לפני המשחק: פתרו את כל החידות, בדקו את האפסים המובילים, גזרו רמזים ותוויות לפי הצורך והכניסו את ההפתעה לקופסה האחרונה.']}, ...boxes.map(({puzzle},index)=>({title:'פתרון '+(index+1)+' — '+puzzle.title,lines:[puzzle.solution,...puzzle.hints.map((hint,i)=>'רמז '+(i+1)+' — '+hint)]}))];
   }
   const sections = [{title:game.title, lines:[game.name ? 'לכבוד '+game.name : game.event,game.story], image:game.image, cover:true}];
-  boxes.forEach(({puzzle},index)=>sections.push({title:'חידה '+(index+1)+' — '+puzzle.title, lines:[puzzle.instructions], challenge:puzzle.body, key:puzzle.key, mirror:puzzle.kind==='כתב מראה', ordered:puzzle.kind==='כתב סתרים'&&!puzzle.custom, cut:puzzle.kind==='פאזל גזירה', puzzle:true}));
+  boxes.forEach(({puzzle},index)=>sections.push({title:'חידה '+(index+1)+' — '+puzzle.title, lines:[puzzle.instructions], challenge:puzzle.body, key:puzzle.key, mirror:puzzle.kind==='כתב מראה', ordered:puzzle.kind==='כתב סתרים'&&!puzzle.custom, cut:puzzle.kind==='פאזל גזירה', personal:puzzle.kind==='התאמות אישיות', puzzle:true}));
   if (settings.hints) boxes.forEach(({puzzle},index)=>sections.push({title:'כרטיסי רמזים לגזירה • חידה '+(index+1), lines:puzzle.hints.slice(0,2).map((hint,i)=>'רמז '+(i+1)+' — '+hint), cut:true}));
   if (settings.labels) sections.push({title:'תוויות לקופסאות',lines:boxes.map((_,index)=>'קופסה '+(index+1)),cut:true});
   if (settings.certificate) sections.push({title:'תעודת הצלחה',lines:[game.ending]});
@@ -117,7 +117,7 @@ export async function buildKit(game, settings, secret, onlyIndex, embeddedFont) 
     }
     if (section.challenge) {
       doc.setFontSize(density===4?11:17);
-      for(const line of section.challenge.split('\n')) {
+      for(const line of section.challenge.split('\n').flatMap(line=>section.personal?wrap(line,maxWidth):[line])) {
         const rendered=section.ordered || !/[א-ת]/.test(line) ? line : visualLine(line);
         const size=doc.getFontSize();
         const measured=doc.getTextWidth(rendered);
@@ -148,3 +148,4 @@ export async function exportKit(game, settings, secret, onlyIndex) {
   const doc = await buildKit(game,settings,secret,onlyIndex);
   doc.save(secret?'מדריך-סודי.pdf':onlyIndex!==undefined?'חידה-'+(onlyIndex+1)+'.pdf':'ערכת-משתתפים.pdf');
 }
+

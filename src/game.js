@@ -1,7 +1,8 @@
-export const events = ['יום הולדת','בר מצווה','בת מצווה','יום נישואין','אירוע משפחתי','גיבוש'];
+import {approvedFacts,questionsFor} from './questionnaire.js';
+export const events = ['יום הולדת','בר מצווה','בת מצווה','יום נישואין','אירוע משפחתי','גיבוש','אירוע אחר'];
 export const themes = ['אוצר אבוד','בלשים ותעלומות','סוכנים חשאיים','מסע בזמן','קסמים','חגיגה אישית'];
 export const equipment = ['מספריים','דבק','מעטפות','מראה','מדפסת צבעונית','טלפון','שקפים','פנס UV'];
-export const kinds = ['כתב סתרים','חידת מספרים','חיפוש סמלים','כתב מראה','פאזל גזירה'];
+export const kinds = ['כתב סתרים','חידת מספרים','חיפוש סמלים','כתב מראה','פאזל גזירה','התאמות אישיות'];
 export const defaultPrint = {format:'a4', ink:false, cards:1, hints:true, labels:true, certificate:true};
 
 /** Returns a sequence of sampled decimal digits from the allowed alphabet. */
@@ -11,8 +12,22 @@ export function randomCode(digits, allowed = '0123456789') {
 }
 
 /** Builds a solved, self-contained puzzle for a supplied lock code and difficulty. */
-export function makePuzzle(code, kind, difficulty = 'בינונית') {
+export function makePuzzle(code, kind, difficulty = 'בינונית', facts = []) {
   const digits = [...code].map(Number);
+  if(kind === 'התאמות אישיות'){
+    const unique = [...new Map(facts.filter(f=>f.answer&&f.question).map(f=>[f.answer,f])).values()];
+    if(unique.length < 2)return makePuzzle(code,'כתב סתרים',difficulty);
+    const rows = digits.map((digit,index)=>{
+      const fact=unique[index%unique.length],other=unique.filter(f=>f.answer!==fact.answer).slice(0,2);
+      const choices=[{answer:fact.answer,digit},...other.map((f,i)=>({answer:f.answer,digit:(digit+i+1)%10}))];
+      const rotate=(index+digit)%choices.length;
+      return {fact,choices:[...choices.slice(rotate),...choices.slice(0,rotate)]};
+    });
+    const body=rows.map(({fact,choices},index)=>(index+1)+'. '+fact.question+'\n'+choices.map(c=>'['+c.digit+'] '+c.answer).join(' | ')).join('\n\n');
+    const key='כרטיס זיכרונות: '+unique.map(f=>f.question+' '+f.answer).join(' • ');
+    const solution='התשובות הנכונות לפי הסדר: '+rows.map(r=>r.fact.answer).join(' | ')+'\nהקוד: '+code;
+    return {kind,title:kind,instructions:'בחרו את התשובה האישית הנכונה בכל שורה בעזרת כרטיס הזיכרונות. קראו את הספרות של התשובות הנכונות מלמעלה למטה.',body,key,solution,difficulty,hints:['קראו את כרטיס הזיכרונות.','בחרו תשובה אחת בכל שורה.',solution],required:'',custom:false};
+  }
   const alphabet = ['א','ב','ג','ד','ה','ו','ז','ח','ט','י'];
   const glyphs = ['◆','●','▲','■','★'];
   const offset = difficulty === 'קלה' ? 2 : difficulty === 'מאתגרת' ? 13 : 5;
@@ -42,17 +57,19 @@ export function makeBox(index, config, code) {
   const alphabet = '0123456789';
   const available = puzzleKinds(config);
   const target = code ?? randomCode(3, alphabet);
-  return {id:crypto.randomUUID(), lock:{mode:'auto', digits:3, allowed:alphabet, code:target}, puzzle:makePuzzle(target,available[index % available.length],config.difficulty)};
+  return {id:crypto.randomUUID(), lock:{mode:'auto', digits:3, allowed:alphabet, code:target}, puzzle:makePuzzle(target,available[index % available.length],config.difficulty,approvedFacts(config))};
 }
 
 /** Lists puzzle templates supported by the selected equipment. */
 export function puzzleKinds(config) {
-  return kinds.filter(kind => kind === 'כתב מראה' ? config.gear.includes('מראה') : kind === 'פאזל גזירה' ? config.gear.includes('מספריים') : true);
+  const supported=kinds.filter(kind => kind === 'כתב מראה' ? config.gear.includes('מראה') : kind === 'פאזל גזירה' ? config.gear.includes('מספריים') : kind==='התאמות אישיות'?new Set(approvedFacts(config).map(f=>f.answer)).size>=2:true);
+  const selected=supported.filter(kind=>config.selectedKinds?.includes(kind));
+  return selected.length?selected:supported.sort((a,b)=>a==='התאמות אישיות'?-1:b==='התאמות אישיות'?1:0);
 }
 
 /** Builds a new game with defaults and five linked-by-order escape boxes. */
 export function newGame(sample = false) {
-  const game = {id:crypto.randomUUID(), version:1, title:sample?'תעלומת האוצר האבוד':'', event:events[0], theme:themes[0], difficulty:'בינונית', name:'', age:'', facts:'', image:'', structure:'רציף', players:'', minutes:'30', story:'', ending:'', gear:[], approved:false, boxes:[]};
+  const game = {id:crypto.randomUUID(), version:1, title:sample?'תעלומת האוצר האבוד':'', event:events[0], theme:themes[0], difficulty:'בינונית', name:'', age:'', facts:'', questions:questionsFor(events[0]),answers:{},approvedAnswerIds:[],skippedAnswers:[],selectedKinds:[],questionMode:'regular', image:'', structure:'רציף', players:'', minutes:'30', story:'', ending:'', gear:[], approved:false, boxes:[]};
   game.boxes = Array.from({length:5}, (_, index) => makeBox(index,game,sample ? ['035','247','381','592','718'][index] : undefined));
   return sample ? generateGame(game) : game;
 }
@@ -64,7 +81,7 @@ export function generateGame(game) {
   const title = game.title.trim() || (person ? 'הקופסה הסודית של ' + person : 'תעלומת ' + game.theme);
   return {...game, title, story:game.story || themesText[themes.indexOf(game.theme)] + (person ? ' המשימה מוקדשת ל' + person + '.' : '') + ' פתרו כל חידה, כוונו את המנעול לספרות שמצאתם וגלו את החידה הבאה.', ending:game.ending || (person ? 'כל הכבוד, ' + person + '! ' : 'כל הכבוד! ') + 'פיצחתם את כל הקודים והגעתם להפתעה.', boxes:game.boxes.map((box,index) => {
     const available = puzzleKinds(game);
-    return box.puzzle.custom ? box : {...box,puzzle:makePuzzle(box.lock.code,available[index % available.length],game.difficulty)};
+    return box.puzzle.custom ? box : {...box,puzzle:makePuzzle(box.lock.code,available[index % available.length],game.difficulty,approvedFacts(game))};
   }),approved:false};
 }
 
@@ -92,3 +109,4 @@ export function readGames() {
 export function writeGames(games) {
   localStorage.setItem('escape-box-games-v1',JSON.stringify(games));
 }
+
